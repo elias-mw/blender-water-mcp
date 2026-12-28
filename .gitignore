@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Written by the server, the examples and the checks
+output/
+results/
+dist/
+.blender-mcp/
+water_cache/
+
+# Blender backups
+*.blend[0-9]*
+
+# Secrets and editors
+.env
+.env.*
+.idea/
+.vscode/
+.DS_Store

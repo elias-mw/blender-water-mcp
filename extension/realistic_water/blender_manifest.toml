@@ -1,0 +1,12 @@
+schema_version = "1.0.0"
+
+id = "realistic_water"
+version = "0.5.5"
+name = "Realistic Water"
+tagline = "Water in real units, based on published wave research"
+maintainer = "elias-mw"
+website = "https://github.com/elias-mw/blender-water-mcp"
+type = "add-on"
+tags = ["Physics", "Animation", "Mesh"]
+blender_version_min = "5.3.0"
+license = ["SPDX:GPL-3.0-or-later"]
