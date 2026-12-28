@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest an improvement or another plugin
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: For physics, name a paper or another source if you know one.
