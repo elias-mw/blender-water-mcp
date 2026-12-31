@@ -1,6 +1,6 @@
 # Parameters
 
-The plugin has 96 parameters. Set them in the **Water** tab in Blender, with the MCP tool `water_set_parameters`, or in Python:
+The plugin has 97 parameters. Set them in the **Water** tab in Blender, with the MCP tool `water_set_parameters`, or in Python:
 
 ```python
 from bl_ext.user_default.realistic_water import api
@@ -119,7 +119,7 @@ The last column names the paper behind a parameter. *Artistic* marks a control f
 | `look.blur_share` | – | 0 to 1 | 0.02 | Part of the fine ripples drawn as blurred reflection instead of ripples. Raise it for distant water | Artistic |
 | `look.spray_whiteness` | – | 0 to 1 | 0.6 | 0: spray droplets are clear water. 1: white, like a dense mist of drops | Artistic |
 
-### Foam (11)
+### Foam (12)
 
 | Key | Unit | Range | Default | What it does | Source |
 |---|---|---|---|---|---|
@@ -129,9 +129,9 @@ The last column names the paper behind a parameter. *Artistic* marks a control f
 | `foam.brightness` | – | 0 to 1 | 0.55 | Share of light reflected by fresh, dense foam. Measured: 0.55 | Koepke 1984 |
 | `foam.wakes` | x | 0 to 5 | 1 | White water where ripples and wakes are steeper than breaking waves | Artistic |
 | `foam.splashes` | x | 0 to 20 | 1 | White water where the simulated foam and bubbles lie | Artistic |
-| `foam.air` | – | 0 to 1 | 0.6 | Whitens and roughens poured streams and splashes, which carry air bubbles. 0 is perfectly clear water | Artistic |
+| `foam.air` | – | 0 to 1 | 0.6 | Whitens and roughens falling water, but only where it is fast and turbulent enough to take in air. 0: always clear | Artistic |
+| `foam.turbulence` | – | 0.001 to 0.5 | 0.04 | Turbulent speed as a share of the stream's speed. It sets how fast water must fall to take in air: at 0.04, 6.9 m/s in the air and 0.9 m/s where it lands. A long pipe has about 0.04 | Ervine & Falvey 1987, Cummings & Chanson 1999 |
 | `foam.haze` | – | 0 to 1 | 0.5 | Pale glow of bubbles in the water below and around foam. It ties the foam to the water. 0 switches it off | Artistic |
 | `foam.pattern_size` | m | 0.02 to 50 | 1.2 | Size of the patches and holes in the foam | Artistic |
 | `foam.streaks` | x | 1 to 10 | 1.6 | Stretches the foam pattern along the wind | Artistic |
 | `foam.softness` | – | 0.01 to 2 | 0.35 | Low: crisp edges. High: thin, milky foam | Artistic |
-

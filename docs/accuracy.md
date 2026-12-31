@@ -4,7 +4,7 @@ The wave and ripple checks all pass. Pouring and splashing are weaker: 5 of thei
 
 The limits in these tables are this project's own choices, not published ones. The checks show that the water follows the formulas in the papers. They do not compare it with a real lake or sea.
 
-The last full run was on 26 December 2026 with Realistic Water 0.5.5, Blender 5.3.1 and Arch Linux.
+The checks were run on 30 December 2026 with Realistic Water 0.7.0, Blender 5.3.1 and Arch Linux. The nine pouring and splashing checks are the exception: they were last run on 26 December 2026 with 0.5.5, and the solver has not changed since.
 
 | Group | Passed | Where to run it |
 |---|---|---|
@@ -53,9 +53,9 @@ JONSWAP's own growth law gives 1.62 m for the first row. `water_get_state` repor
 | Check | Measured | Expected | Limit | Result |
 |---|---|---|---|---|
 | Refractive index, pure water, 20 °C | 1.33301 | 1.333 | ±0.0005 | Pass |
-| Foam cover at 10 m/s wind | 0.871% | 0.795% | ±30% | Pass |
-| Foam cover at 15 m/s wind | 2.063% | 2.360% | ±30% | Pass |
-| Foam cover at 20 m/s wind | 6.319% | 5.118% | ±30% | Pass |
+| Foam cover at 10 m/s wind | 1.027% | 0.795% | ±30% | Pass, only just |
+| Foam cover at 15 m/s wind | 3.020% | 2.360% | ±30% | Pass, only just |
+| Foam cover at 20 m/s wind | 6.381% | 5.118% | ±30% | Pass |
 | Picture with and without the liquid box, breezy | 9.9% | 0% | below 10% | Pass, only just |
 
 ## Time and disk use

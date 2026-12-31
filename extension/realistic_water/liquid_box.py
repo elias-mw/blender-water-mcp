@@ -6,15 +6,17 @@ frame can be opened. The box has its own small cache; Blender's solver files are
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import shutil
 import time
 
 import bpy
+from mathutils.bvhtree import BVHTree
 import numpy as np
 
-from . import foam, liquid, liquid_solver, settings
+from . import aeration, foam, liquid, liquid_solver, settings
 
 FOLDER = "water_cache"                       # beside the .blend file
 MARK = "realistic_water_cache.json"          # only folders holding this file are ever deleted
@@ -23,6 +25,7 @@ SEAM = "Water_Seam"
 APART = 0.0002                               # m by which the liquid lies above the waves; rays slip through two equal sheets
 OVERLAP = 0.003                              # m by which both sheets reach over the edge, so no flat ray slips between them
 AIR_HEIGHT = 0.15                            # m above the still level from which splashes count as full of air
+FALLING = 0.06                               # m above the still level from which water counts as falling, not floating
 MAP_CELLS = 64                               # height map per side, for the ripples
 # Settings that act when the liquid is shown, so they need no new simulation.
 SHOWN_LATER = {"liquid.enabled", "liquid.edge_blend", "liquid.makes_ripples", "liquid.ripple_pull", "liquid.fade_out",
@@ -331,7 +334,7 @@ def hole(scene):
 def show(scene, water, axis, px, py, wind, total, extra):
     """Put this frame's liquid into the scene. The grids describe the wave surface, relative to it.
 
-    extra: foam, crest, and the still-water x and y of each point, which the material needs.
+    extra: foam, fresh foam, crest, and the still-water x and y of each point, which the material needs.
     """
     from . import look, surface
     obj, cloud = surface.by_role(scene, "liquid"), surface.by_role(scene, "spray")
@@ -383,7 +386,7 @@ def show(scene, water, axis, px, py, wind, total, extra):
 
     tension = settings.read(scene, "liquid.surface_tension") * settings.read(scene, "shared.surface_tension")
     shortest = liquid.capillary_length(tension, settings.read(scene, "shared.density"), 1 / sim.info["fps"])
-    points, splash, own, outside, (white, crest, rest_x, rest_y, top, gap) = place(liquid.round_off(data["points"], data["tris"], shortest))
+    points, splash, own, outside, (white, fresh, crest, rest_x, rest_y, top, gap) = place(liquid.round_off(data["points"], data["tris"], shortest))
     mesh, tris = obj.data, data["tris"]
     mesh.clear_geometry()
     mesh.vertices.add(len(points))
@@ -407,21 +410,25 @@ def show(scene, water, axis, px, py, wind, total, extra):
     # The same skin as the waves around it, plus the foam that the solver's particles stand for.
     root = settings.root(scene)
     air = np.zeros(len(points))
+    torn, lands = _aerated(scene, sim, data)
+    real = _real_particles(scene, sim, data, torn, lands, frame)
     if root.foam.enabled:
-        size, floating = sim.info["size"], data["spots"][data["kinds"] > 0]
+        size, floating = sim.info["size"], data["spots"][real & (data["kinds"] > 0)]
         churned = foam.from_particles(floating, size, root.liquid.droplet_size / 2000, root.foam.splashes)
         u, v = ((points[:, k] / size + 0.5) * len(churned) - 0.5 for k in (0, 1))
-        white = 1 - (1 - white) * (1 - liquid.sample(churned, u, v) * own * (1 - splash))
+        churned = liquid.sample(churned, u, v) * own * (1 - splash)
+        white, fresh = (1 - (1 - a) * (1 - churned) for a in (white, fresh))
         # ARTISTIC: air in falling water. It starts just above the pool, so the heap where a stream lands is no white disc.
-        air = root.foam.air * strength * splash * liquid.ramp(top / AIR_HEIGHT)
+        air = root.foam.air * strength * splash * liquid.ramp(top / AIR_HEIGHT) * torn(top)
     surface.write_points(mesh, look.AIR, air)
     surface.write_points(mesh, look.FOAM, white)
+    surface.write_points(mesh, look.FRESH, fresh)
     surface.write_points(mesh, look.CREST, crest)
     surface.write_points(mesh, look.REST, np.stack([rest_x, rest_y, np.zeros_like(rest_x)], axis=-1))
     surface.write_points(mesh, look.GAP, gap)
     mesh.update()
 
-    spots, kinds = data["spots"], data["kinds"]
+    spots, kinds = data["spots"][real], data["kinds"][real]
     spots = place(spots)[0] if len(spots) else spots
     keep = np.maximum(np.abs(spots[:, 0]), np.abs(spots[:, 1])) < half
     spots, kinds = spots[keep], kinds[keep]
@@ -429,6 +436,66 @@ def show(scene, water, axis, px, py, wind, total, extra):
         keep = np.random.default_rng(1).random(len(spots)) < strength
         spots, kinds = spots[keep], kinds[keep]
     _write_cloud(cloud.data, spots, kinds, settings.read(scene, "liquid.droplet_size") / 1000)
+
+
+def _aerated(scene, sim, data):
+    """Where water takes in air: a function height -> share for falling water, and the share where a pour lands.
+
+    Speeds follow from free fall: from the pouring point for a pour, else from the highest water in the frame.
+    """
+    get = lambda key: settings.read(scene, key)
+    gravity, rough = get("shared.gravity"), get("foam.turbulence")
+    tension, density = get("shared.surface_tension"), get("shared.density")
+    pour = sim.info["settings"].get("spout")
+    if pour:
+        start = liquid.outlet_speed(get("liquid.flow_rate") / 1000, get("liquid.opening_size"))
+        high = pour[2] - get("shared.water_level")
+    else:
+        start, high = 0.0, max(float(data["points"][:, 2].max()), 0.0) if len(data["points"]) else 0.0
+    speed = lambda z: np.sqrt(start ** 2 + 2 * gravity * np.maximum(high - z, 0.0))
+    limit = aeration.falling_limit(rough, tension, density, gravity)
+    lands = 1.0   # an object that hits the water always traps air behind it
+    if pour and not sim.info["bodies"]:
+        lands = float(aeration.share(speed(0.0), aeration.landing_limit(rough, tension, density, get("liquid.viscosity"))))
+    return (lambda z: aeration.share(speed(z), limit)), lands
+
+
+def _landing_frame(scene, sim):
+    """Frame, counted from 0, in which the front of a pour reaches the still level, by free fall."""
+    get = lambda key: settings.read(scene, key)
+    gravity, fps = get("shared.gravity"), sim.info["fps"]
+    down = -liquid.direction(get("liquid.pour_tilt"), get("liquid.pour_heading"))[2] * liquid.outlet_speed(
+        get("liquid.flow_rate") / 1000, get("liquid.opening_size"))
+    high = max(sim.info["settings"]["spout"][2] - get("shared.water_level"), 0.0)
+    fall = (math.sqrt(down ** 2 + 2 * gravity * high) - down) / gravity
+    return (get("liquid.pour_start") + fall / max(get("shared.time_scale"), 1e-4)) * fps
+
+
+def _real_particles(scene, sim, data, torn, lands, frame):
+    """Which of the solver's particles can exist. It makes them from speed and curvature alone, also inside a clear stream.
+
+    Foam and bubbles need air: on falling water only where its skin tears, in the pool only if the pour carries air in.
+    Drops are thrown up where a pour lands, so there are none before that, unless the skin tears in the air.
+    Drops near the falling stream are part of it: a gap of under two cells is not resolved by the solver.
+    """
+    spots, kinds = data["spots"], data["kinds"]
+    if not len(spots):
+        return np.zeros(0, bool)
+    chance = np.random.default_rng(3).random(len(spots))
+    falling, airy = spots[:, 2] > FALLING, torn(spots[:, 2])
+    keep = np.where(kinds > 0, chance < np.where(falling, airy, lands), True)
+    if sim.info["settings"].get("spout") and not sim.info["bodies"] and frame - sim.info["start_frame"] < _landing_frame(scene, sim):
+        keep &= falling & (chance < airy)
+    elif sim.info["settings"].get("spout"):
+        points, tris = data["points"], data["tris"]
+        tris = tris[(points[tris][:, :, 2] > FALLING).all(axis=1)]
+        drops = np.flatnonzero(falling & (kinds == 0) & (chance >= airy))
+        if len(tris) and len(drops):
+            used, tris = np.unique(tris, return_inverse=True)
+            stream = BVHTree.FromPolygons(points[used].astype(float).tolist(), tris.reshape(-1, 3).tolist(), all_triangles=True)
+            for i in drops:
+                keep[i] = stream.find_nearest(spots[i].astype(float).tolist(), 2 * sim.info["cell_m"])[0] is None
+    return keep
 
 
 def _grid_normals(px, py, pz):

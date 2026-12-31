@@ -149,13 +149,15 @@ def refresh(scene, depsgraph=None):
     active = settings.root(scene).waves.enabled
     field = wave_field(wave_input(scene)) if active else None
     look.update(scene, field, t)
-    white = _whitecaps(scene, obj, field, t, cells, size)
+    white, fresh = _whitecaps(scene, obj, field, t, cells, size)
+    wake = np.zeros_like(white)
     for layer in TOP_LAYERS:
         result = layer(scene, px + obj.location.x, py + obj.location.y, depsgraph)
         if result is not None:
             height = height + result
             if settings.root(scene).foam.enabled:
-                white = 1 - (1 - white) * (1 - foam.from_slope(result, size / cells, settings.root(scene).foam.wakes))
+                churned = foam.from_slope(result, size / cells, settings.root(scene).foam.wakes)
+                wake = 1 - (1 - wake) * (1 - churned)
 
     mesh = obj.data
     gap = _hole(scene, obj, axis, px, py)
@@ -167,6 +169,8 @@ def refresh(scene, depsgraph=None):
     rest = np.meshgrid(axis + obj.location.x, axis + obj.location.y, indexing="ij")
     write_points(mesh, STRETCH, stretch)
     write_points(mesh, look.FOAM, white)
+    write_points(mesh, look.FRESH, fresh)
+    write_points(mesh, look.WAKE, wake)
     write_points(mesh, look.CREST, crest)
     write_points(mesh, look.REST, np.stack([*rest, np.zeros_like(stretch)], axis=-1))
     box, gap = liquid_box.hole(scene), np.full_like(stretch, -1.0)
@@ -183,8 +187,9 @@ def refresh(scene, depsgraph=None):
         mesh.attributes.remove(mesh.attributes[liquid_box.BOX])
     write_points(mesh, look.GAP, gap)
     mesh.update()
-    liquid_box.show(scene, obj, axis, px, py, wind, height, np.stack([white, crest, *rest]))
-    _show_distance(scene, obj, axis, t, np.stack([white, crest]))
+    liquid_box.show(scene, obj, axis, px, py, wind, height,
+                    np.stack([*(1 - (1 - a) * (1 - wake) for a in (white, fresh)), crest, *rest]))
+    _show_distance(scene, obj, axis, t, np.stack([white, fresh, crest]))
 
 
 DISTANT_CELL = 4       # cells of the surface per cell of the distant sheet where they meet
@@ -235,12 +240,13 @@ def _show_distance(scene, water, axis, t, skin):
     width = axis[-1] - axis[0]
     mirrored = np.abs((line - axis[0] + width) % (2 * width) - width)   # distance from the low edge, folded back
     u = mirrored / (axis[1] - axis[0])
-    white, crest = liquid_box.liquid.sample(skin, *np.meshgrid(u, u, indexing="ij"))
+    white, fresh, crest = liquid_box.liquid.sample(skin, *np.meshgrid(u, u, indexing="ij"))
     # Cells wider than a foam patch cannot show it; there the foam goes over into its mean.
     keep = np.exp(-np.maximum(*np.meshgrid(wide, wide, indexing="ij")) / FOAM_FADES)
-    white = skin[0].mean() + (white - skin[0].mean()) * keep
+    white, fresh = (mean + (part - mean) * keep for part, mean in ((white, skin[0].mean()), (fresh, skin[1].mean())))
     rest = np.meshgrid(line + obj.location.x, line + obj.location.y, indexing="ij")
     write_points(mesh, look.FOAM, white)
+    write_points(mesh, look.FRESH, fresh)
     write_points(mesh, look.CREST, crest)
     write_points(mesh, look.REST, np.stack([*rest, np.zeros_like(height)], axis=-1))
     write_points(mesh, look.GAP, np.full_like(height, -1.0))
@@ -254,21 +260,21 @@ def write_points(mesh, name, values):
     attribute.data.foreach_set("vector" if vector else "value", np.asarray(values, np.float32).ravel())
 
 
-FOAM_GRID = {"PREVIEW": (128, 40), "FINAL": (640, 110)}   # points per side, earlier times looked at
+# Mesh cells per cell of the grid on which breaking is followed, and looks at the past per second. A crest runs at
+# 10 to 20 m/s; it must not jump over water between two looks, or the foam shows the teeth of a comb.
+FOAM_GRID = {"PREVIEW": (1, 24.0), "FINAL": (2, 48.0)}
+BREAKUP = 1.6          # ARTISTIC: stretches into which a crest breaks, in pattern sizes
 
 
 def _whitecaps(scene, obj, field, t, cells, size):
-    """Amount of whitecap foam at every mesh point."""
+    """Amounts of whitecap foam and of its fresh part at every mesh point."""
     part, w = settings.root(scene).foam, settings.root(scene).waves
     target = foam.coverage(w.wind_speed) * part.coverage
     if not part.enabled or field is None or w.spectrum == "SINGLE" or target <= 0:
-        return np.zeros((cells + 1, cells + 1))
-    points, steps = FOAM_GRID[settings.root(scene).shared.quality]
-    points = min(points, cells + 1)
-    grid = foam.whitecaps(field, obj.location.x - size / 2, obj.location.y - size / 2, size, points, t, target,
-                          part.fade_time, steps)
-    u = np.linspace(0, points - 1, cells + 1)
-    return liquid_box.liquid.sample(grid, *np.meshgrid(u, u, indexing="ij"))
+        return np.zeros((2, cells + 1, cells + 1))
+    coarser, clock = FOAM_GRID[settings.root(scene).shared.quality]
+    return foam.whitecaps(field, obj.location.x - size / 2, obj.location.y - size / 2, size, cells // coarser + 1, cells, t,
+                          target, part.fade_time, clock, BREAKUP * part.pattern_size)
 
 
 NO_HOLE = (0, 0, 0, 0)

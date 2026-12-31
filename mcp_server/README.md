@@ -1,6 +1,6 @@
 # Blender plugins MCP server
 
-This server lets AI agents use Blender plugins through a Blender that runs in the background. Version 1.0.0 contains one plugin, Realistic Water 0.5.5.
+This server lets AI agents use Blender plugins through a Blender that runs in the background. Version 1.1.0 contains one plugin, Realistic Water 0.7.0.
 
 The full guide, with pictures and examples, is at <https://github.com/elias-mw/blender-water-mcp>.
 

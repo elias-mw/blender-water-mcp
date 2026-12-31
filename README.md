@@ -16,7 +16,7 @@ Ask your agent for a lake in a 12 m/s wind, a boat with a wake or water pouring 
 - **Wind waves** from a calm lake to a stormy ocean, set by wind speed, fetch and depth
 - **Ripples and wakes** from any moving object, with reflections from walls and posts
 - **Pouring and splashing** in a detailed area a few metres wide, blended into the waves around it
-- **96 parameters** with unit, range, default and source, and **10 presets**
+- **97 parameters** with unit, range, default and source, and **10 presets**
 - **16 MCP tools** for scenes, parameters, objects, simulations and pictures
 - **Separate from your work:** the server uses its own Blender profile and never touches your open window, preferences or add-ons
 - **Long jobs** report progress and can be cancelled
@@ -57,14 +57,14 @@ Then [connect your client](#connect-your-client) and ask:
 
 ### Use the plugin in Blender, without an agent
 
-1. Download `realistic_water-0.5.5.zip` from the [latest release](https://github.com/elias-mw/blender-water-mcp/releases/latest). Do not unpack it.
+1. Download `realistic_water-0.7.0.zip` from the [latest release](https://github.com/elias-mw/blender-water-mcp/releases/latest). Do not unpack it.
 2. In Blender, open **Edit > Preferences > Get Extensions**. In the menu at the top right, choose **Install from Disk** and select the file.
 3. In the 3D view, press **N** and open the **Water** tab.
 4. Press **Test scene** and choose a preset.
 
 <img src="docs/images/settings_panel.jpg" width="520" alt="Blender window with a rendered sea on the left and the Realistic Water panel on the right, with groups for waves, ripples, pouring, colour and foam">
 
-*The panel in version 0.4.4. Version 0.5.5 has two more settings.*
+*The panel in version 0.4.4. Version 0.7.0 has three more settings.*
 
 ## Connect your client
 
@@ -108,7 +108,7 @@ Clients that read the `mcpServers` format take the same JSON entry as Claude Des
 | Tool | What it does |
 |---|---|
 | `list_plugins` | Lists plugins, projects and the output folder |
-| `water_list_parameters` | Lists all 96 parameters, or one group, with unit, range, default and source |
+| `water_list_parameters` | Lists all 97 parameters, or one group, with unit, range, default and source |
 | `water_list_presets` | Lists presets, their values and whether they need a simulation |
 | `water_create` | Creates water in a new test scene or in a copy of a given `.blend` file |
 | `water_get_state` | Shows current values, wave height, water objects, simulation and warnings |
@@ -176,14 +176,14 @@ Four [runnable examples](examples/README.md) come with their result pictures.
 
 | | |
 |---|---|
-| ![Render of a still lake that reflects pine trees and reeds on the shore](docs/images/calm_lake.jpg) | ![Render of a wooden motorboat with a white wake on green water](docs/images/object_wake.jpg) |
+| ![Render of a still lake that reflects pine trees and reeds on the shore](docs/images/calm_lake.jpg) | ![Render of a wooden motorboat leaving a short, faint white wake on blue-green water](docs/images/object_wake.jpg) |
 | Calm lake | Boat with wake |
 | ![Render of a deep blue sea with a small buoy and a wooded headland on the horizon](docs/images/open_ocean.jpg) | ![Render of a grey sea with whitecaps under an overcast sky, with a small buoy in front](docs/images/stormy_ocean.jpg) |
 | Open ocean | Stormy ocean |
-| ![Render of a rusty pipe on a stone pillar that pours water into a tiled garden pool](docs/images/pour_pool.jpg) | ![Render of a rusty round buoy in green water beside a wooden dock, with rings around it](docs/images/object_drop.jpg) |
+| ![Render of a weathered copper-coloured pipe on a stone pillar that pours water into a garden pool](docs/images/pour_pool.jpg) | ![Render of a rusty round buoy dropping into green water, with a wooden dock and pine trees behind it](docs/images/object_drop.jpg) |
 | Pouring into a pool | Object dropped into water |
 
-All pictures are Cycles renders of water made by the plugin. The trees, dock, boat and garden in the gallery, and in the picture at the top, belong to separately built scenes that are not part of this repository. With the test scene you get the simpler surroundings shown in the [examples](examples/README.md).
+All pictures are Cycles renders of water made by the plugin. They were rendered with Realistic Water 0.7.0, the version in this repository; the three seas used Final quality. The trees, dock, boat and garden in the gallery, and in the picture at the top, belong to separately built scenes that are not part of this repository. With the test scene you get the simpler surroundings shown in the [examples](examples/README.md).
 
 ## How it works
 
@@ -232,7 +232,8 @@ The GitHub workflow runs only the tests that need no Blender. The checks above n
 - **Waves:** depth is one value for the whole surface. Waves do not break, and wind tears off no spray. Wind above 15 m/s goes beyond the measured data, and the plugin says so.
 - **Objects:** objects move the water, but water does not move objects. An object that stands still makes no ripples.
 - **Liquid:** one box and one pouring source per scene. Final quality can take half an hour or more.
-- **Look:** splashes, poured streams and boat wakes still look like a different material from the water around them. There are no light patterns (caustics) on the floor.
+- **Look:** splashes and poured streams still look like a different material from the water around them. Up close, sea foam runs in parallel strands, dense foam is flat white and there are no round bubble holes. Boat wakes are thin and pale. There are no light patterns (caustics) on the floor.
+- **Foam at sea:** use Final quality. In Preview the foam is stored too coarsely and looks blocky.
 - **Rendering:** made for Cycles. Eevee was not tested. The server renders on the processor only.
 - **Scenes:** a new project is always the simple test scene. For anything else, give the server a `.blend` file.
 

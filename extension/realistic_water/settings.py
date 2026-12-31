@@ -241,7 +241,10 @@ PARAMETERS = [
     Param("foam", "splashes", "Foam around splashes", 1.0, 0, 20, "x", source="artistic",
           help="White water where the simulated foam and bubbles lie"),
     Param("foam", "air", "Air in falling water", 0.6, 0, 1, "", source="artistic",
-          help="Whitens and roughens poured streams and splashes, which carry air bubbles. 0 is perfectly clear water"),
+          help="Whitens and roughens falling water, but only where it is fast and turbulent enough to take in air. 0: always clear"),
+    Param("foam", "turbulence", "Turbulence of falling water", 0.04, 0.001, 0.5, "", source="Ervine & Falvey 1987, Cummings & Chanson 1999",
+          help="Turbulent speed as a share of the stream's speed. It sets how fast water must fall to take in air: "
+               "at 0.04, 6.9 m/s in the air and 0.9 m/s where it lands. A long pipe has about 0.04"),
     Param("foam", "haze", "Bubble haze", 0.5, 0, 1, "", source="artistic",
           help="Pale glow of bubbles in the water below and around foam. It ties the foam to the water. 0 switches it off"),
     Param("foam", "pattern_size", "Pattern size", 1.2, 0.02, 50, "m", source="artistic",
@@ -275,7 +278,7 @@ GROUPS = {
     "colour": ("Colour and clarity", _keys(
         "look", "temperature", "salinity", "dissolved", "turbidity", "particle_slope", "absorption", "scattering",
         "crest_glow", "fine_ripples", "wind_patches", "fine_ripple_size", "blur_share")),
-    "foam": ("Foam", _keys("foam", "enabled", "coverage", "fade_time", "brightness", "wakes", "splashes", "air", "haze", "pattern_size",
+    "foam": ("Foam", _keys("foam", "enabled", "coverage", "fade_time", "brightness", "wakes", "splashes", "air", "turbulence", "haze", "pattern_size",
                            "streaks", "softness")),
     "animation": ("Animation", _keys("shared", "time_scale", "start_frame", "time_offset")
                   + _keys("waves", "looping", "loop_duration") + ["ripples.pre_roll"]
@@ -305,7 +308,7 @@ _COAST = {**_SEA, "look.dissolved": 0.25, "look.turbidity": 0.05, "look.particle
 
 
 # ARTISTIC, chosen by eye: less fine noise, a narrower spread and sharper crests than measured, so that the swell can
-# be read; whitecaps fade sooner, so they stay near their crest, and cover more than [C08].
+# be read; whitecaps cover more than [C08].
 _READABLE = {"waves.spreading_model": "FIXED", "waves.choppiness": 1.3, "foam.softness": 0.9}
 
 
@@ -327,14 +330,14 @@ PRESETS = {name: (label, {**BASE, **values}) for name, (label, values) in {
     "coastal_sea": ("Coastal sea", {**_sea_state(11.0, 60.0, 12.0), **_COAST}),
     "open_ocean": ("Open ocean", {**_sea_state(13.0, 300.0, 200.0), **_SEA, **_READABLE, "waves.spreading_exponent": 16.0,
                                   "look.fine_ripples": 0.35, "look.crest_glow": 0.8, "foam.coverage": 3.0,
-                                  "foam.fade_time": 2.5, "foam.streaks": 2.5, "foam.pattern_size": 0.8}),   # ARTISTIC cover, see stormy_ocean
+                                  "foam.fade_time": 4.3, "foam.streaks": 2.5, "foam.pattern_size": 0.8}),   # ARTISTIC cover, see stormy_ocean
     "stormy_coast": ("Stormy coast", {**_sea_state(20.0, 150.0, 12.0), **_COAST, "foam.pattern_size": 2.5}),
     # ARTISTIC: fine ripples, glow and foam look keep the big waves readable. 4 times the measured whitecap
     # cover stands for the old foam and streaks of a storm, which [C08] does not count and has no data for at 28 m/s.
     "stormy_ocean": ("Stormy ocean", {**_sea_state(28.0, 300.0, 200.0, 1.05), **_ROUGH_SEA, **_READABLE, "waves.choppiness": 1.25,
                                       "waves.spreading_exponent": 10.0, "look.fine_ripples": 0.45,
                                       "look.crest_glow": 0.8, "foam.pattern_size": 1.6, "foam.streaks": 2.5, "foam.coverage": 4.0,
-                                      "foam.fade_time": 3.5}),
+                                      "foam.fade_time": 4.3}),
     "object_drop": ("Object dropped into still water", {
         # Almost still: waves of a few millimetres, ARTISTIC, break up the mirror image as on a real lake.
         **_sea_state(1.25, 1.0, 6.0, 0.6), "waves.height_scale": 0.25, "look.fine_ripples": 0.1,

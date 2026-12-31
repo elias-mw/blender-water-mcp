@@ -24,13 +24,17 @@ from . import liquid_box, optics, settings
 
 TAG = "realistic_water_look"   # marks the plugin's own materials
 FOAM, CREST, REST = "water_foam", "water_crest", "water_rest"   # vertex attributes
+FRESH = "water_fresh_foam"     # vertex attribute: the part of the foam that has just formed
+WAKE = "water_wake_foam"       # vertex attribute: foam on steep ripples and wakes, drawn softer than whitecaps
 AIR = "water_air"              # vertex attribute of the liquid: share of air in streams and splashes
-VERSION = 8                    # raise it when the nodes change; older materials are then built again
+VERSION = 11                   # raise it when the nodes change; older materials are then built again
 GAP = "water_gap"              # vertex attribute: metres down to the hidden sheet of the other water, -1 without one
+KEEP = "water_keep_nodes"      # set on a material whose nodes were changed by hand: updates then leave its nodes alone
 FAR = 1000.0                   # m, length of the thickness ray; beyond it water counts as bottomless
 NOISE_SPREAD = 0.155           # standard deviation of one octave of Blender's noise colour (measured)
-FOAM_SPREAD = 0.11             # the same for the foam noise with its octaves (measured)
-LACE = 0.8                     # ARTISTIC: even the densest foam keeps holes; at 1 it closes to a flat white sheet
+LEVELS = 0.634, 1.2            # raw foam pattern below which 2 % and 98 % of the area lie (measured)
+HOLES = 0.72                   # ARTISTIC: share of the area that dense foam can cover; the rest stays open
+HAZE = 0.45                    # ARTISTIC: haze share under dense foam: half of this at setting 0.5, twice this at 1
 
 
 class _Tree:
@@ -129,7 +133,10 @@ def _build(material, spray):
         body_colour = t.vector("SCALE", t.vector("MULTIPLY", t.triple("deep_colour"), filled), scale=front)
         # Seen from below the light has already been dimmed on its way, so only the way in counts.
         left = t.vector("ADD", t.vector("SCALE", inside, scale=front), t.add("CombineXYZ", behind, behind, behind).outputs[0])
-        haze = t.math("MULTIPLY", t.math("MULTIPLY", t.math("POWER", t.attribute(FOAM), 0.7), t.value("foam_haze"), clamp=True), front)
+        white_share, haze = _foam_mask(t)
+        white_share = t.math("SUBTRACT", 1.0, t.math("MULTIPLY", t.math("SUBTRACT", 1.0, white_share),
+                                                     t.math("SUBTRACT", 1.0, _wake_mask(t))))
+        haze = t.math("MULTIPLY", haze, front)
         body_colour = t.vector("ADD", body_colour, t.vector("SCALE", t.vector("MULTIPLY", t.triple("foam_colour"), attenuate), scale=haze))
         left = t.vector("SCALE", left, scale=t.math("SUBTRACT", 1.0, haze))
 
@@ -143,7 +150,7 @@ def _build(material, spray):
     milk = t.vector("MULTIPLY", t.triple("foam_colour"), attenuate)
     cloudy = t.mix(0.3, t.add("BsdfDiffuse", milk, 1.0, normal).outputs[0], t.add("BsdfTranslucent", milk, normal).outputs[0])
     if spray:
-        share = _foam_mask(t, spray)
+        share = _spray_white(t)
     else:   # streaks cover about 40 % at air 0.55 and nearly everything at 1; some water always shows through
         share = t.math("DIVIDE", t.math("SUBTRACT", torn.outputs["Fac"],
                                         t.math("SUBTRACT", 0.72, t.math("MULTIPLY", air, 0.5))), 0.22, clamp=True)
@@ -157,7 +164,7 @@ def _build(material, spray):
     # Foam follows the fine ripples too, otherwise it lies on the water like a flat sticker.
     if not spray:
         white = t.add("BsdfDiffuse", t.triple("foam_colour"), 1.0, normal).outputs[0]
-        water = t.mix(_foam_mask(t, spray), water, white)
+        water = t.mix(white_share, water, white)
 
     # Light on its way to the floor passes straight through. Rays from the floor are treated the same way,
     # otherwise the sky would light the floor twice.
@@ -199,32 +206,64 @@ def _thickness(t, position, incoming, normal, ior):
     return t.math("ADD", near, t.math("MULTIPLY", t.math("MULTIPLY", entering, water), beyond))
 
 
-def _foam_mask(t, spray):
-    """Share of white at a point. The amount from foam.py is turned into patches with holes. ARTISTIC pattern."""
-    if spray:   # kinds: 0 spray, 1 foam, 2 bubbles
-        kind = t.attribute("water_kind")
-        half = t.math("MULTIPLY", t.math("COMPARE", kind, 1.0, 0.1), 0.5)      # floating foam is half as white again
-        return t.math("ADD", t.value("spray_white"), t.math("MULTIPLY", half, t.math("SUBTRACT", 1.0, t.value("spray_white"))))
-    amount = t.attribute(FOAM)
-    along = t.add("Mapping", t.attribute(REST, "Vector"), vector_type="TEXTURE", name="foam_mapping").outputs[0]
-    noise = t.add("TexNoise", along, None, 1.0, 6.0, 0.6, 2.0, noise_dimensions="3D")
-    bent = t.vector("ADD", along, t.vector("SCALE", noise.outputs["Color"], scale=0.6))
-    cells = t.add("TexVoronoi", bent, None, 2.2, feature="DISTANCE_TO_EDGE").outputs["Distance"]
-    spread = t.math("ADD", t.math("DIVIDE", t.math("SUBTRACT", noise.outputs["Fac"], 0.5), 4 * FOAM_SPREAD), 0.5)
-    # Few cell walls, or the foam looks like a stamped net; a broad noise makes some patches dense and others thin.
-    level = t.math("ADD", t.math("MULTIPLY", spread, 0.75), t.math("MULTIPLY", t.math("MULTIPLY", cells, 4.0, clamp=True), 0.25), clamp=True)
-    broad = t.add("TexNoise", along, None, 0.21, 3.0, 0.5, 2.0, noise_dimensions="3D").outputs["Fac"]
-    level = t.math("ADD", level, t.math("MULTIPLY", t.math("SUBTRACT", broad, 0.5), 1.2))
-    soft = t.value("foam_softness")
-    # Fine bubbles break up the rims of the patches.
-    bubbles = t.add("TexNoise", along, None, 9.0, 4.0, 0.7, 2.0, noise_dimensions="3D").outputs["Fac"]
-    level = t.math("ADD", level, t.math("MULTIPLY", t.math("SUBTRACT", bubbles, 0.5), 0.7))
-    raised = t.math("SUBTRACT", t.math("MULTIPLY", t.math("MULTIPLY", amount, LACE), t.math("ADD", soft, 1.0)), level)
-    patch = t.math("DIVIDE", raised, soft, clamp=True)
-    # Fading foam gets thin: water shows through where little is left.
-    thick = t.math("ADD", t.math("MULTIPLY", amount, 1.2), 0.15, clamp=True)
-    uneven = t.math("ADD", t.math("MULTIPLY", bubbles, 1.6), 0.2, clamp=True)      # mean 1 before clamping
-    return t.math("MULTIPLY", t.math("MULTIPLY", patch, thick), uneven)
+def _spray_white(t):
+    """Share of white in a drop. Kinds: 0 spray, 1 foam, 2 bubbles; floating foam is half as white again."""
+    half = t.math("MULTIPLY", t.math("COMPARE", t.attribute("water_kind"), 1.0, 0.1), 0.5)
+    return t.math("ADD", t.value("spray_white"), t.math("MULTIPLY", half, t.math("SUBTRACT", 1.0, t.value("spray_white"))))
+
+
+def _foam_mask(t):
+    """Share of white at a point, and share of pale haze from the bubbles below it. ARTISTIC pattern.
+
+    The pattern gives every piece of water a fixed level, spread evenly from 0 to 1. Foam covers the places whose level
+    lies below the amount from foam.py. So growing foam starts as specks and strands that join up; fading foam opens
+    into holes, then lace, and goes last where it was thickest. Levels above HOLES never turn white: the densest foam
+    keeps its holes. The level belongs to the water, so the pattern travels with it and never slides.
+    """
+    amount, fresh = t.attribute(FOAM), t.attribute(FRESH)
+    still = t.attribute(REST, "Vector")
+    along = t.add("Mapping", still, vector_type="TEXTURE", name="foam_mapping").outputs[0]
+    evenly = t.vector("SCALE", still, scale=t.value("foam_grain"))
+    noise = t.add("TexNoise", along, None, 0.9, 5.0, 0.6, 2.0, noise_dimensions="3D")
+    bent = t.vector("ADD", along, t.vector("SCALE", noise.outputs["Color"], scale=0.9))
+    big = t.add("TexVoronoi", bent, None, 1.5, feature="DISTANCE_TO_EDGE").outputs["Distance"]
+    small = t.add("TexVoronoi", bent, None, 4.3, feature="DISTANCE_TO_EDGE").outputs["Distance"]
+    bubbles = t.add("TexNoise", evenly, None, 7.0, 5.0, 0.7, 2.0, noise_dimensions="3D").outputs["Fac"]
+    patches = t.add("TexNoise", along, None, 0.35, 3.0, 0.5, 2.0, noise_dimensions="3D").outputs["Fac"]
+    raw = t.math("ADD", t.math("MULTIPLY", big, 0.9), t.math("MULTIPLY", small, 0.9))
+    raw = t.math("ADD", raw, t.math("ADD", t.math("MULTIPLY", patches, 0.6), t.math("MULTIPLY", bubbles, 0.7)))
+    low, high = LEVELS
+    level = t.math("DIVIDE", t.math("SUBTRACT", raw, low), high - low, clamp=True)
+    level = t.math("MULTIPLY", t.math("MULTIPLY", level, level),
+                   t.math("SUBTRACT", 3.0, t.math("MULTIPLY", level, 2.0)))   # bell-shaped values become evenly spread
+
+    def covered(width, quarter):
+        edge = t.math("MULTIPLY", amount, t.math("ADD", quarter, HOLES))
+        return t.math("DIVIDE", t.math("SUBTRACT", edge, level), width, clamp=True)
+    width = t.math("ADD", t.math("MULTIPLY", t.value("foam_softness"), 0.3), 0.04)
+    grain = t.math("ADD", t.math("MULTIPLY", bubbles, 0.9), 0.5, clamp=True)          # uneven thickness
+    # Fresh foam is thick and bright (stage A), old foam thin, so water shows through (stage B).
+    thick = t.math("ADD", t.math("MULTIPLY", amount, 0.35), t.math("MULTIPLY", t.math("SQRT", fresh), 0.45))
+    thick = t.math("ADD", thick, 0.20)
+    white = t.math("MULTIPLY", t.math("MULTIPLY", covered(width, t.math("MULTIPLY", width, 0.25)), thick), grain)
+    # Bubbles below the foam spread its light a little beyond the strands, but leave the holes dark.
+    glow = t.math("MULTIPLY", covered(0.7, 0.175), amount)
+    haze = t.math("MULTIPLY", t.math("MULTIPLY", glow, HAZE), t.value("foam_haze"), clamp=True)
+    return white, haze
+
+
+def _wake_mask(t):
+    """Share of white of the churned water behind a boat. ARTISTIC: a soft ribbon with uneven density, no cut-out pieces.
+
+    Churned water is a cloud of small bubbles, not a raft with sharp holes, so the pattern only thins it here and there.
+    """
+    amount = t.attribute(WAKE)
+    evenly = t.vector("SCALE", t.attribute(REST, "Vector"), scale=t.value("foam_grain"))
+    broad = t.add("TexNoise", evenly, None, 0.8, 5.0, 0.6, 2.0, noise_dimensions="3D").outputs["Fac"]
+    fine = t.add("TexNoise", evenly, None, 7.0, 6.0, 0.75, 2.0, noise_dimensions="3D").outputs["Fac"]
+    level = t.math("ADD", t.math("MULTIPLY", t.math("SUBTRACT", broad, 0.5), 2.4), t.math("MULTIPLY", t.math("SUBTRACT", fine, 0.5), 4.0))
+    patch = t.math("ADD", t.math("MULTIPLY", amount, 1.1), t.math("SUBTRACT", level, 0.35), clamp=True)
+    return t.math("MULTIPLY", t.math("MULTIPLY", patch, t.math("SQRT", amount)), 0.85)
 
 
 # ---------------------------------------------------------------- the scene's materials
@@ -268,10 +307,10 @@ def numbers(scene, field, t):
         "ripple_tilt": math.sqrt(tilted / 2) * math.sqrt(octaves + 1) / NOISE_SPREAD,
         "ripple_clock": t * math.sqrt(root.shared.gravity / (2 * math.pi * longest)),   # c / length, deep water
         "foam_colour": [foam.brightness] * 3, "foam_softness": max(foam.softness, 0.01),
-        "spray_white": look.spray_whiteness, "foam_haze": foam.haze,
+        "spray_white": look.spray_whiteness, "foam_haze": 2 * foam.haze ** 2,   # 0.5 at the default 0.5, stronger above. ARTISTIC
         "wind_patches": look.wind_patches, "gust_clock": 0.04 * t,
         "air_scale": 2 / foam.pattern_size, "air_clock": t % 1000.0,
-        "foam_mapping": (math.radians(w.wind_direction), foam.pattern_size, foam.streaks),
+        "foam_mapping": (math.radians(w.wind_direction), foam.pattern_size, foam.streaks), "foam_grain": 1 / foam.pattern_size,
     }
 
 
@@ -281,7 +320,7 @@ def update(scene, field, t):
     for material in bpy.data.materials:
         if TAG not in material or material.get("water_scene") != scene:
             continue
-        if material.get("look_version") != VERSION:
+        if material.get("look_version") != VERSION and not material.get(KEEP):
             _build(material, material[TAG] == "spray")
             material["look_version"] = VERSION
         for name, value in found.items():

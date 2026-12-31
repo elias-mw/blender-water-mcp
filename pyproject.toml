@@ -1,6 +1,6 @@
 [project]
 name = "blender-plugins-mcp"
-version = "1.0.0"
+version = "1.1.0"
 description = "MCP server for Blender plugins that run in a background Blender. First plugin: Realistic Water."
 readme = "README.md"
 requires-python = ">=3.11"

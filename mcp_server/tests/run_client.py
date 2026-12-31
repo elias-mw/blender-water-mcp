@@ -114,7 +114,7 @@ async def main():
 
         await expect("List plugins", "list_plugins", lambda d: d["plugins"][0]["name"] == "water")
         await expect("List parameters with units and ranges (first call also installs the plugin)", "water_list_parameters",
-                     lambda d: len(d["parameters"]) == 96 and all("unit" in p and (p["choices"] or p["type"] == "bool" or p["max"] is not None)
+                     lambda d: len(d["parameters"]) == 97 and all("unit" in p and (p["choices"] or p["type"] == "bool" or p["max"] is not None)
                                                                   for p in d["parameters"]), lambda d: f"{len(d['parameters'])} parameters")
         await expect("List one group", "water_list_parameters", lambda d: len(d["parameters"]) == 28, lambda d: "28 liquid parameters", part="liquid")
         await expect("List presets", "water_list_presets", lambda d: len(d["presets"]) == 10, lambda d: list(d["presets"]))

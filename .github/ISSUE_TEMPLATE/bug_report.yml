@@ -27,7 +27,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: Blender 5.3.1, blender-water-mcp 1.0.0, Arch Linux
+      placeholder: Blender 5.3.1, blender-water-mcp 1.1.0, Arch Linux
     validations:
       required: true
   - type: textarea

@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "realistic_water"
-version = "0.5.5"
+version = "0.7.0"
 name = "Realistic Water"
 tagline = "Water in real units, based on published wave research"
 maintainer = "elias-mw"

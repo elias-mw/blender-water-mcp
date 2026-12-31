@@ -242,7 +242,7 @@ def parameters(kinds="sea,wake,splash,pour"):
         "foam.enabled": (False, "sea"), "foam.coverage": (4.0, "sea"), "foam.fade_time": (15.0, "sea"),
         "foam.brightness": (0.2, "sea"), "foam.pattern_size": (4.0, "sea"), "foam.streaks": (5.0, "sea"),
         "foam.softness": (1.5, "sea"), "foam.haze": (1.0, "sea"), "foam.wakes": (3.0, "wake"),
-        "look.spray_whiteness": (0.6, "splash"), "foam.splashes": (10.0, "splash"), "foam.air": (1.0, "pour")}
+        "look.spray_whiteness": (0.6, "splash"), "foam.splashes": (10.0, "splash"), "foam.air": (1.0, "pour"), "foam.turbulence": (0.04, "pour")}
     missing = [p.key for p in settings.PARAMETERS if p.part in ("look", "foam") and p.key not in cases]
     found = json.loads(stored.read_text()) if kinds != "sea,wake,splash,pour" else {}
     for kind in kinds.split(","):
@@ -252,7 +252,8 @@ def parameters(kinds="sea,wake,splash,pour"):
             # This foam appears only on ripples near breaking, so they are made steep here.
             scene = fresh("object_wake", **{"ripples.strength": 4.0})
         elif kind == "pour":   # air whitens falling water, so the stream must be running in the frame looked at
-            scene = fresh("pour_pool", **{"liquid.resolution": 48, "liquid.duration": 3.0, "liquid.fade_out": 0.0})
+            scene = fresh("pour_pool", **{"liquid.resolution": 48, "liquid.duration": 3.0, "liquid.fade_out": 0.0,
+                                          "foam.turbulence": 0.2})   # rough, so that air enters
             api.simulate_liquid()
         else:
             scene = fresh("object_drop", **{"liquid.resolution": 48, "liquid.duration": 2.4, "liquid.fade_out": 0.0,
